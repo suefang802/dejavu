@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>網頁數獨遊戲</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .game-info {
+            font-size: 18px;
+            color: #555;
+            margin-bottom: 15px;
+        }
+
+        /* 9x9數獨盤面 */
+        .sudoku-board {
+            display: grid;
+            grid-template-columns: repeat(9, 45px);
+            grid-template-rows: repeat(9, 45px);
+            border: 3px solid #333;
+            background-color: #fff;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+
+        .cell {
+            width: 45px;
+            height: 45px;
+            border: 1px solid #ccc;
+            text-align: center;
+            font-size: 20px;
+            font-weight: bold;
+            color: #0066cc;
+            background-color: #fff;
+            outline: none;
+            cursor: pointer;
+        }
+
+        /* 粗線劃分3x3九宮格 */
+        .cell:nth-child(3n) { border-right: 2px solid #333; }
+        .cell:nth-child(9n) { border-right: none; }
+        .cell:nth-n(27n+1) ~ .cell { border-top: 2px solid #333; } /* 處理第一行頂部 */
+        .cell:nth-child(n) { border-top: 1px solid #ccc; }
+        
+        .cell:nth-child(n+19):nth-child(-n+27),
+        .cell:nth-child(n+46):nth-child(-n+54) {
+            border-bottom: 2px solid #333;
+        }
+
+        /* 輸入狀態與提示 */
+        .cell.fixed {
+            background-color: #eaeaea;
+            color: #000;
+            cursor: not-allowed;
+        }
+
+        .cell:focus {
+            background-color: #ffe680;
+        }
+
+        /* 控制按鈕區 */
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            background-color: #0066cc;
+            color: white;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: #004c99;
+        }
+
+        button.clear-btn {
+            background-color: #ff4d4d;
+        }
+        button.clear-btn:hover {
+            background-color: #cc0000;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>經典數獨遊戲</h1>
+    <div class="game-info">
+        計時器: <span id="timer">00:00</span>
+    </div>
+
+    <div class="sudoku-board" id="board"></div>
+
+    <div class="controls">
+        <button onclick="validateBoard()">檢查答案</button>
+        <button class="clear-btn" onclick="resetBoard()">重新開始</button>
+    </div>
+
+    <script>
+        // 簡易的數獨預設題目 (0代表空格)
+        const initialBoard = [
+            [5, 3, 0, 0, 7, 0, 0, 0, 0],
+            [6, 0, 0, 1, 9, 5, 0, 0, 0],
+            [0, 9, 8, 0, 0, 0, 0, 6, 0],
+            [8, 0, 0, 0, 6, 0, 0, 0, 3],
+            [4, 0, 0, 8, 0, 3, 0, 0, 1],
+            [7, 0, 0, 0, 2, 0, 0, 0, 6],
+            [0, 6, 0, 0, 0, 0, 2, 8, 0],
+            [0, 0, 0, 4, 1, 9, 0, 0, 5],
+            [0, 0, 0, 0, 8, 0, 0, 7, 9]
+        ];
+
+        let boardState = [];
+        let timerInterval;
+        let seconds = 0;
+
+        // 初始化遊戲
+        function initGame() {
+            boardState = JSON.parse(JSON.stringify(initialBoard)); // 深拷貝題目
+            renderBoard();
+            startTimer();
+        }
+
+        // 渲染盤面
+        function renderBoard() {
+            const boardElement = document.getElementById('board');
+            boardElement.innerHTML = '';
+
+            for (let row = 0; row < 9; row++) {
+                for (let col = 0; col < 9; col++) {
+                    const cell = document.createElement('input');
+                    cell.type = 'text';
+                    cell.className = 'cell';
+                    cell.maxLength = 1;
+
+                    const val = boardState[row][col];
+                    if (val !== 0) {
+                        cell.value = val;
+                        cell.classList.add('fixed');
+                        cell.readOnly = true;
+                    } else {
+                        // 動態監聽空格位輸入
+                        cell.addEventListener('input', (e) => {
+                            const input = e.target.value;
+                            // 防呆：只能輸入 1-9
+                            if (/^[1-9]$/.test(input)) {
+                                boardState[row][col] = parseInt(input);
+                            } else {
+                                e.target.value = '';
+                                boardState[row][col] = 0;
+                            }
+                        });
+                    }
+                    boardElement.appendChild(cell);
+                }
+            }
+        }
+
+        // 計時器邏輯
+        function startTimer() {
+            clearInterval(timerInterval);
+            seconds = 0;
+            document.getElementById('timer').innerText = "00:00";
+            timerInterval = setInterval(() => {
+                seconds++;
+                const mins = Math.floor(seconds / 60).toString().padStart(2, '0');
+                const secs = (seconds % 60).toString().padStart(2, '0');
+                document.getElementById('timer').innerText = `${mins}:${secs}`;
+            }, 1000);
+        }
+
+        // 簡易驗證函數：檢查單維陣列是否含有1-9且無重複
+        function isUnique(arr) {
+            const filtered = arr.filter(num => num !== 0);
+            return new Set(filtered).size === filtered.length;
+        }
+
+        // 檢查答案
+        function validateBoard() {
+            let isValid = true;
+
+            // 1. 檢查行 (Row)
+            for (let i = 0; i < 9; i++) {
+                if (!isUnique(boardState[i])) isValid = false;
+            }
+
+            // 2. 檢查列 (Column)
+            for (let col = 0; col < 9; col++) {
+                let columnArray = [];
+                for (let row = 0; row < 9; row++) {
+                    columnArray.push(boardState[row][col]);
+                }
+                if (!isUnique(columnArray)) isValid = false;
+            }
+
+            // 3. 檢查 3x3 九宮格
+            for (let rowOffset = 0; rowOffset < 9; rowOffset += 3) {
+                for (let colOffset = 0; colOffset < 9; colOffset += 3) {
+                    let boxArray = [];
+                    for (let r = 0; r < 3; r++) {
+                        for (let c = 0; c < 3; c++) {
+                            boxArray.push(boardState[rowOffset + r][colOffset + c]);
+                        }
+                    }
+                    if (!isUnique(boxArray)) isValid = false;
+                }
+            }
+
+            // 最終結果提示
+            if (isValid) {
+                // 檢查是否還有填 0 的空格
+                let isComplete = boardState.every(row => row.every(cell => cell !== 0));
+                if (isComplete) {
+                    alert(`恭喜破關！完成時間：${document.getElementById('timer').innerText}`);
+                } else {
+                    alert("目前填寫正確！請繼續填完剩下的空格。");
+                }
+            } else {
+                alert("填寫錯誤！請檢查是否有重複的數字。");
+            }
+        }
+
+        // 重置遊戲
+        function resetBoard() {
+            initGame();
+        }
+
+        // 啟動遊戲
+        window.onload = initGame;
+    </script>
+</body>
+</html>
